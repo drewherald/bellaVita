@@ -4,7 +4,7 @@ import eventsHandler from './api/events.js'
 import checkoutHandler from './api/checkout.js'
 import checkoutSessionHandler from './api/checkout-session.js'
 import stripeWebhookHandler from './api/stripe-webhook.js'
-import { reconcileReservations } from './api/_inventory.js'
+import { reconcileReservations, reconciliationErrorDetails } from './api/_inventory.js'
 
 // https://vite.dev/config/
 export default defineConfig(({ mode }) => {
@@ -21,7 +21,13 @@ export default defineConfig(({ mode }) => {
         name: 'bella-vita-local-api',
         configureServer(server) {
           const timer = setInterval(() => {
-            if (process.env.DATABASE_URL) void reconcileReservations().catch(() => console.error('Unable to reconcile ticket reservations.'))
+            if (process.env.DATABASE_URL) void reconcileReservations().catch((error) => {
+              const details = reconciliationErrorDetails(error)
+              console.error('Unable to reconcile ticket reservations.', details)
+              if (details.code === 'ENOTFOUND') {
+                console.error('The DATABASE_URL hostname cannot be resolved locally. Dokploy internal hostnames require its Docker network. Use npm run dev:inventory with Stripe test credentials for local checkout testing.')
+              }
+            })
           }, 60_000)
           timer.unref()
           server.httpServer?.once('close', () => clearInterval(timer))

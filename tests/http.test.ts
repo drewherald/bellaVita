@@ -50,6 +50,30 @@ test("event details remain readable, but buying is disabled when the inventory D
   assert.equal(body.events[0].tickets[0].remaining, 0);
 });
 
+test("free and archived past events render without accessing inventory", async (context) => {
+  context.mock.method(getStripe().prices, "list", () => ({
+    async *[Symbol.asyncIterator]() {
+      const price = { active: true, type: "one_time", livemode: false, currency: "usd", metadata: {} };
+      const product = { active: true, name: "Free event", images: [], metadata: { type: "event" } };
+      // A paid tier on a free event must not require inventory either.
+      yield { ...price, id: "price_paid", unit_amount: 5000, product: { ...product, id: "prod_free" } };
+      yield { ...price, id: "price_free", unit_amount: 1, product: { ...product, id: "prod_free" } };
+      yield { ...price, id: "price_past", active: false, unit_amount: 5000,
+        product: { ...product, id: "prod_past", active: false, metadata: { type: "event", event_date: "2000-01-01" } } };
+    },
+  }));
+  const query = context.mock.method(getPool(), "query", async () => { throw new Error("Must not access inventory"); });
+  const response = await fetch(`${origin}/events`);
+  assert.equal(response.status, 200);
+  const body = await response.json() as { inventoryReady: boolean; events: Array<{ id: string; free: boolean; past: boolean; tickets: unknown[] }> };
+  assert.equal(body.inventoryReady, true);
+  assert.equal(body.events.length, 2);
+  assert.equal(body.events.find((event) => event.id === "prod_free")?.free, true);
+  assert.equal(body.events.find((event) => event.id === "prod_past")?.past, true);
+  assert.ok(body.events.every((event) => event.tickets.length === 0));
+  assert.equal(query.mock.callCount(), 0);
+});
+
 test("checkout rejects invalid quantities before making Stripe requests", async () => {
   const response = await fetch(`${origin}/checkout`, {
     method: "POST", body: JSON.stringify({ priceId: "price_test", quantity: 11, requestId: "6b112304-8047-45a8-a404-481e8a3f3a11" }),

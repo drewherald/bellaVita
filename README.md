@@ -2,7 +2,11 @@
 
 ## Events and Stripe
 
-The `/events` page reads active, one-time Stripe Prices from `/api/events` and sends guests to a Stripe-hosted Checkout page through `/api/checkout`. Both endpoints run server-side so the secret key is never exposed to the browser.
+The `/events` page reads one-time Stripe Prices from `/api/events` and sends guests to a Stripe-hosted Checkout page through `/api/checkout`. Both endpoints run server-side so the secret key is never exposed to the browser.
+
+Events dated before today in America/New_York appear under Past Events, newest first, with purchasing disabled. Past events remain visible when their Stripe product or prices are archived. Today’s events remain in the current list. Missing or invalid dates do not automatically archive an event. Checkout also rejects purchases for past events.
+
+An active one-time USD price of $0.01 marks the entire event as a Free Event. No ticket controls are shown, and checkout is blocked for all its tiers. Archive the one-cent price to remove this designation.
 
 To publish an event in Stripe:
 

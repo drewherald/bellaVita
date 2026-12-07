@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { isPastEvent } from "./_event-date.js";
 import type Stripe from "stripe";
 import { getStripe, isEventProduct } from "./_stripe.js";
 import { ensureCheckoutSession, reserveTickets, validRequestId } from "./_inventory.js";
@@ -32,6 +33,15 @@ export default async function handler(request: IncomingMessage, response: Server
     const product = price.product as Stripe.Product | Stripe.DeletedProduct;
     if (!price.active || price.type !== "one_time" || !isEventProduct(product)) {
       throw new HttpError(400, "This event is not available.");
+    }
+    if (isPastEvent(product.metadata.event_date)) {
+      throw new HttpError(400, "Ticket sales for this event have ended.");
+    }
+    // A one-cent USD price marks the whole event as free, including other tiers.
+    for await (const eventPrice of getStripe().prices.list({ product: product.id, active: true, type: "one_time", limit: 100 })) {
+      if (eventPrice.currency === "usd" && eventPrice.unit_amount === 1) {
+        throw new HttpError(400, "This is a free event. No ticket purchase is required.");
+      }
     }
     const reservationId = requestId.toLowerCase();
     const params: Stripe.Checkout.SessionCreateParams = {

@@ -24,6 +24,8 @@ type EventItem = {
   age: string | null;
   capacity: string | null;
   tickets: Ticket[];
+  past: boolean;
+  free: boolean;
 };
 
 const formatPrice = (amount: number, currency: string) =>
@@ -34,6 +36,7 @@ const formatDate = (date: string | null) => {
   const parsed = new Date(date);
   if (Number.isNaN(parsed.getTime())) return date;
   return new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/New_York",
     weekday: "long",
     month: "long",
     day: "numeric",
@@ -56,17 +59,6 @@ export default function Events() {
   const checkoutStatus = query.get("checkout");
   const checkoutSessionId = query.get("session_id");
   const [paymentStatus, setPaymentStatus] = useState<"checking" | "confirmed" | "unverified">("checking");
-
-
-  /*
-  const today = new Date();
-  const targetDate = new Date('2026-10-05'); // Uses the current year (2026)
-  
-  let showStaticEvent = false;
-  if (today < targetDate) {
-      // Your code runs if the current date is before October 5
-     showStaticEvent = true;
-  }*/
 
 
   const refreshEvents = useCallback((signal?: AbortSignal) =>
@@ -187,7 +179,7 @@ export default function Events() {
           <h1>Events</h1>
         </section>
 
-        {!loading && !inventoryReady && (
+        {!loading && !inventoryReady && events.some((event) => !event.past && !event.free) && (
           <div className="events-notice" role="status">Ticket sales are temporarily unavailable. Please check back shortly.</div>
         )}
 
@@ -208,7 +200,7 @@ export default function Events() {
 
         <section className="events-list" aria-busy={loading}>
           {loading && <p className="events-state">Preparing the calendar…</p>}
-          {!loading && !eventsError && events.length === 0 && (
+          {!loading && !eventsError && events.filter((event) => !event.past).length === 0 && (
             <div className="events-state">
               <h2>More gatherings are coming soon.</h2>
               <p>Check back for our next dinner, tasting, or special celebration.</p>
@@ -216,9 +208,12 @@ export default function Events() {
           )}
 
 
-          {events.map((event, index) => (
-            <article className="event-card" key={event.id}>
-              <div className="event-card__heading"><span />{index === 0 ? "Featured Event" : "Upcoming Event"}<span /></div>
+          {[false, true].map((past) => (
+            <div key={String(past)}>
+              {past && events.some((event) => event.past) && <h1 style={{textAlign:'center'}}>Past Events</h1>}
+          {events.filter((event) => event.past === past).sort((a, b) => past ? (b.date ?? "").localeCompare(a.date ?? "") : 0).map((event, index) => (
+            <article className={`event-card${past ? " event-card--past" : ""}`} key={event.id}>
+              <div className="event-card__heading"><span />{past ? "Past Event" : index === 0 ? "Featured Event" : "Upcoming Event"}<span /></div>
               <div className="event-card__feature">
                 <div className="event-card__image-wrap">
                   {event.image ? <img className="event-card__image" src={event.image} alt="" /> : <div className="event-card__monogram">BV</div>}
@@ -226,6 +221,7 @@ export default function Events() {
                 <div className="event-card__body">
                   <p className="event-card__kicker">A Bella Vita Special Event</p>
                   <h2>{event.name}</h2>
+                  {event.free && <p>Free Event</p>}
                   <p className="event-card__date">{formatDate(event.date)}</p>
                   {event.location && <p>{event.location}</p>}
                   {event.age && <p>{event.age}</p>}
@@ -233,7 +229,7 @@ export default function Events() {
                   {event.description && <p className="event-card__description">{event.description}</p>}
                 </div>
               </div>
-              <div className="ticket-panel">
+              {!past && !event.free && <div className="ticket-panel">
                 <div className="ticket-panel__tiers">
                   {event.tickets.map((ticket) => {
                     const maximum = Math.max(0, Math.min(10, ticket.remaining));
@@ -274,8 +270,10 @@ export default function Events() {
                     );
                   })}
                 </div>
-              </div>
+              </div>}
             </article>
+          ))}
+            </div>
           ))}
         </section>
 
