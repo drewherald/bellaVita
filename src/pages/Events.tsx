@@ -241,7 +241,7 @@ export default function Events() {
                         <strong>{formatPrice(ticket.price, ticket.currency)}</strong>
                         {ticket.description && <p>{ticket.description}</p>}
                         <p className="ticket-tier__availability">
-                          {!inventoryReady ? "Ticket availability is temporarily unavailable" : !ticket.configured ? "Tickets coming soon" : ticket.remaining > 0
+                          {!inventoryReady ? "Ticket availability temporarily unavailable" : !ticket.configured ? "Tickets coming soon" : ticket.remaining > 0
                             ? `${ticket.remaining} remaining`
                             : "Sold out"}
                         </p>
