@@ -212,7 +212,7 @@ export default function Events() {
             <div key={String(past)}>
               {past && events.some((event) => event.past) && <h1 style={{textAlign:'center'}}>Past Events</h1>}
           {events.filter((event) => event.past === past).sort((a, b) => past ? (b.date ?? "").localeCompare(a.date ?? "") : 0).map((event, index) => (
-            <article className={`event-card${past ? " event-card--past" : ""}`} key={event.id}>
+            <article className={`event-card${past ? " event-card--past" : index === 0 ? " event-card--featured" : ""}`} key={event.id}>
               <div className="event-card__heading"><span />{past ? "Past Event" : index === 0 ? "Featured Event" : "Upcoming Event"}<span /></div>
               <div className="event-card__feature">
                 <div className="event-card__image-wrap">

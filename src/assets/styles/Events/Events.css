@@ -44,7 +44,8 @@
 .events-notice--success { border-color: #6d8767; color: #d6ead2; }
 .events-notice--error { border-color: #a5504b; color: #ffd4d0; }
 
-.event-card--past {
+.event-card--past,
+.event-card--featured {
   padding-bottom: clamp(3rem, 6vw, 5rem);
 }
 
