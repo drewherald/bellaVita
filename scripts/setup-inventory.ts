@@ -1,8 +1,7 @@
-import { readFile } from "node:fs/promises";
-import { resolve } from "node:path";
 import { getPool, transaction } from "../api/_db.js";
 import { getStripe, isEventProduct } from "../api/_stripe.js";
 import { readInventoryConfig } from "./_config.js";
+import { migrateInventory } from "./_migrations.js";
 import type Stripe from "stripe";
 
 async function main() {
@@ -16,11 +15,7 @@ async function main() {
   }
   const livemode = prices[0].livemode;
   if (prices.some((price) => price.livemode !== livemode)) throw new Error("Prices must all use the same Stripe mode.");
-  const schema = await readFile(resolve("db/001_inventory.sql"), "utf8");
-  await transaction(async (client) => {
-    await client.query("SELECT pg_advisory_xact_lock(728416091)");
-    await client.query(schema);
-  });
+  await migrateInventory();
   const existing = await getPool().query<{price_id: string; capacity: number; initial_sold: number}>(
     "SELECT price_id, capacity, initial_sold FROM ticket_inventory WHERE price_id = ANY($1::text[]) AND livemode = $2",
     [config.map((item) => item.priceId), livemode],

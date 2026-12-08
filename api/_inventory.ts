@@ -14,6 +14,9 @@ export type Reservation = {
   quantity: number;
   status: "pending" | "open" | "paid" | "expired" | "failed";
   stripe_session_id: string | null;
+  customer_name: string | null;
+  customer_email: string | null;
+  customer_phone: string | null;
   checkout_url: string | null;
   checkout_params: Stripe.Checkout.SessionCreateParams;
   created_at: Date;
@@ -100,7 +103,8 @@ export async function settleReservation(session: Stripe.Checkout.Session): Promi
     // Match reserveTickets' capacity lock so release and allocation cannot interleave.
     await client.query("SELECT 1 FROM ticket_inventory WHERE price_id = $1 AND livemode = $2 FOR UPDATE", [reservation.price_id, reservation.livemode]);
     let status = reservation.status;
-    if (session.status === "complete" && ["paid", "no_payment_required"].includes(session.payment_status)) {
+    const confirmed = session.status === "complete" && ["paid", "no_payment_required"].includes(session.payment_status);
+    if (confirmed) {
       // A released session can never become payable again. Fail closed if Stripe violates this assumption.
       if (["expired", "failed"].includes(status)) throw new Error("Payment received for a released reservation; manual review required");
       status = "paid";
@@ -108,10 +112,18 @@ export async function settleReservation(session: Stripe.Checkout.Session): Promi
       if (session.status === "expired") status = "expired";
       else if (!["expired", "failed"].includes(status)) status = "open";
     }
+    // Only retain details from a validated, confirmed purchase. Missing details or
+    // delayed expiration notifications must never erase a previously saved buyer.
+    const details = confirmed ? session.customer_details : null;
+    const name = details?.individual_name?.trim() || details?.name?.trim() || null;
+    const email = details?.email?.trim() || null;
+    const phone = details?.phone?.trim() || null;
     await client.query(`
       UPDATE ticket_reservations SET status = $2, stripe_session_id = $3, checkout_url = $4,
+        customer_name = COALESCE(customer_name, $6), customer_email = COALESCE(customer_email, $7),
+        customer_phone = COALESCE(customer_phone, $8),
         expires_at = to_timestamp($5), updated_at = now(), last_checked_at = now() WHERE id = $1
-    `, [id, status, session.id, session.url, session.expires_at]);
+    `, [id, status, session.id, session.url, session.expires_at, name, email, phone]);
   });
 }
 

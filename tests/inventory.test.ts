@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { after, before, describe, test } from "node:test";
@@ -7,6 +9,8 @@ import type Stripe from "stripe";
 import { getPool } from "../api/_db.js";
 import { ensureCheckoutSession, getAvailability, reconcileReservations, reconciliationErrorDetails, reserveTickets, settleReservation } from "../api/_inventory.js";
 import { getStripe } from "../api/_stripe.js";
+import { migrateInventory } from "../scripts/_migrations.js";
+import { backfillTicketBuyers, listTicketBuyers } from "../scripts/_ticket-buyers.js";
 
 type Reservation = Awaited<ReturnType<typeof reserveTickets>>;
 
@@ -103,7 +107,7 @@ describe("PostgreSQL ticket inventory", { concurrency: false }, () => {
     process.env.STRIPE_SECRET_KEY = "sk_test_inventory_tests_only";
     getPool();
     databaseStarted = true;
-    await getPool().query(await readFile(resolve("db/001_inventory.sql"), "utf8"));
+    await migrateInventory();
     databaseReady = true;
   });
 
@@ -296,6 +300,149 @@ describe("PostgreSQL ticket inventory", { concurrency: false }, () => {
     assert.deepEqual(await availability(priceId, true), {
       capacity: 68, sold: 1, reserved: 5, remaining: 62, configured: true,
     });
+  });
+
+  test("buyer migration upgrades existing reservations and can run twice", async () => {
+    const client = await getPool().connect();
+    try {
+      await client.query("BEGIN");
+      const schemaName = `buyer_migration_${randomUUID().replaceAll("-", "")}`;
+      await client.query(`CREATE SCHEMA ${schemaName}`);
+      await client.query(`SET LOCAL search_path TO ${schemaName}`);
+      await client.query(await readFile(resolve("db/001_inventory.sql"), "utf8"));
+      await client.query("INSERT INTO ticket_inventory (price_id, livemode, capacity) VALUES ('price_legacy', false, 95)");
+      const id = randomUUID();
+      await client.query(`INSERT INTO ticket_reservations
+        (id, price_id, livemode, quantity, status, checkout_params, expires_at)
+        VALUES ($1, 'price_legacy', false, 3, 'paid', '{}', now())`, [id]);
+      const migration = await readFile(resolve("db/002_ticket_buyers.sql"), "utf8");
+      await client.query(migration);
+      await client.query("UPDATE ticket_reservations SET customer_name = 'Legacy Buyer' WHERE id = $1", [id]);
+      await client.query(migration);
+      const phoneMigration = await readFile(resolve("db/003_ticket_buyer_phone.sql"), "utf8");
+      await client.query(phoneMigration);
+      const old = await client.query("SELECT customer_phone FROM ticket_reservations WHERE id = $1", [id]);
+      assert.equal(old.rows[0].customer_phone, null);
+      await client.query("UPDATE ticket_reservations SET customer_phone = '+18595550123' WHERE id = $1", [id]);
+      await client.query(phoneMigration);
+      const saved = await client.query("SELECT quantity, status, customer_name, customer_email, customer_phone FROM ticket_reservations WHERE id = $1", [id]);
+      assert.deepEqual(saved.rows[0], { quantity: 3, status: "paid", customer_name: "Legacy Buyer", customer_email: null, customer_phone: "+18595550123" });
+    } finally {
+      await client.query("ROLLBACK");
+      client.release();
+    }
+  });
+
+  test("confirmed buyers are saved once; unpaid, stale, and missing details cannot overwrite them", async () => {
+    const priceId = await createInventory();
+    const reservation = await reserve(priceId, 3);
+    const session = await attachSession(reservation);
+    session.customer_details = {
+      individual_name: "  Alex Buyer  ", name: "Different Billing Name", email: "alex@example.test", phone: "  +18595550123  ",
+    } as Stripe.Checkout.Session.CustomerDetails;
+    await settleReservation({ ...session, payment_status: "unpaid" });
+    assert.deepEqual(await listTicketBuyers({ priceIds: [priceId], livemode: false }), []);
+    const unpaid = await getPool().query("SELECT customer_name, customer_phone FROM ticket_reservations WHERE id = $1", [reservation.id]);
+    assert.equal(unpaid.rows[0].customer_name, null);
+    assert.equal(unpaid.rows[0].customer_phone, null);
+    await Promise.all([settleReservation(session), settleReservation(session)]);
+    await settleReservation({ ...session, status: "expired", payment_status: "unpaid",
+      customer_details: { ...session.customer_details, individual_name: "Wrong buyer", phone: "+18595550999" } });
+    await settleReservation({ ...session, customer_details: null });
+    assert.deepEqual(await listTicketBuyers({ priceIds: [priceId], livemode: false }), [{
+      customer_name: "Alex Buyer", customer_email: "alex@example.test", customer_phone: "+18595550123", quantity: 3,
+      price_id: priceId, stripe_session_id: session.id,
+    }]);
+    assert.equal((await availability(priceId)).sold, 3);
+  });
+
+  test("buyer list includes only paid purchases in the requested prices and mode", async () => {
+    const priceId = await createInventory();
+    await createInventory(8, { priceId, livemode: true });
+    const otherPrice = await createInventory();
+    const paid = await attachSession(await reserve(priceId, 2));
+    paid.customer_details = { name: "Billing Buyer", email: "buyer@example.test" } as Stripe.Checkout.Session.CustomerDetails;
+    await settleReservation(paid);
+    await reserve(priceId, 1);
+    await settleReservation({ ...await attachSession(await reserve(priceId, 1)), status: "expired", payment_status: "unpaid" });
+    await settleReservation(await attachSession(await reserve(priceId, 1, randomUUID(), true)));
+    await settleReservation(await attachSession(await reserve(otherPrice, 1)));
+    const rows = await listTicketBuyers({ priceIds: [priceId], livemode: false });
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].customer_name, "Billing Buyer");
+    assert.equal(rows[0].quantity, 2);
+    assert.equal((await listTicketBuyers({ priceIds: [priceId, otherPrice], livemode: false })).length, 2);
+  });
+
+  test("backfill fills old paid purchases, tolerates missing details, and preserves inventory", async (context) => {
+    const priceId = await createInventory();
+    const sessions: Stripe.Checkout.Session[] = [];
+    for (let index = 0; index < 2; index += 1) {
+      const session = await attachSession(await reserve(priceId, 2));
+      await settleReservation(session);
+      sessions.push(session);
+    }
+    sessions[0].customer_details = { name: "Existing Buyer", email: "existing@example.test", phone: "+18595550123" } as Stripe.Checkout.Session.CustomerDetails;
+    const retrieve = context.mock.method(getStripe().checkout.sessions, "retrieve", async (id: string) => sessions.find((session) => session.id === id));
+    const before = await availability(priceId);
+    assert.deepEqual(await backfillTicketBuyers({ priceIds: [priceId], livemode: false }), {
+      checked: 2, updated: 2, missingDetails: 1, failed: 0,
+    });
+    assert.equal(retrieve.mock.callCount(), 2);
+    assert.deepEqual(await availability(priceId), before);
+    const buyers = await listTicketBuyers({ priceIds: [priceId], livemode: false });
+    assert.equal(buyers[0].customer_name, "Existing Buyer");
+    assert.equal(buyers[1].customer_name, null);
+    assert.equal((await backfillTicketBuyers({ priceIds: [priceId], livemode: false })).checked, 1);
+  });
+
+  test("backfill recovers a missing phone on a purchase that already has a name and email", async (context) => {
+    const priceId = await createInventory();
+    const session = await attachSession(await reserve(priceId, 2));
+    session.customer_details = { name: "Prior Buyer", email: "prior@example.test", phone: null } as Stripe.Checkout.Session.CustomerDetails;
+    await settleReservation(session);
+    const before = await availability(priceId);
+    context.mock.method(getStripe().checkout.sessions, "retrieve", async () => ({
+      ...session, customer_details: { ...session.customer_details, phone: "+18595550123" },
+    }));
+    assert.deepEqual(await backfillTicketBuyers({ priceIds: [priceId], livemode: false }), {
+      checked: 1, updated: 1, missingDetails: 0, failed: 0,
+    });
+    const buyers = await listTicketBuyers({ priceIds: [priceId], livemode: false });
+    assert.equal(buyers[0].customer_phone, "+18595550123");
+    assert.equal(buyers[0].customer_name, "Prior Buyer");
+    assert.deepEqual(await availability(priceId), before);
+    assert.equal((await backfillTicketBuyers({ priceIds: [priceId], livemode: false })).checked, 0);
+  });
+
+  test("backfill rejects a mismatched Stripe session without changing buyer details", async (context) => {
+    const priceId = await createInventory();
+    const session = await attachSession(await reserve(priceId, 1));
+    await settleReservation(session);
+    context.mock.method(getStripe().checkout.sessions, "retrieve", async () => ({
+      ...session, client_reference_id: randomUUID(),
+      customer_details: { name: "Wrong buyer", email: "wrong@example.test" },
+    }));
+    context.mock.method(console, "error", () => {});
+    assert.equal((await backfillTicketBuyers({ priceIds: [priceId], livemode: false })).failed, 1);
+    assert.equal((await listTicketBuyers({ priceIds: [priceId], livemode: false }))[0].customer_name, null);
+    assert.equal((await availability(priceId)).sold, 1);
+  });
+
+  test("the guest list command exports only CSV and keeps live and test orders separate", async () => {
+    const priceId = await createInventory(8, { priceId: `price_${randomUUID().replaceAll("-", "")}` });
+    const session = await attachSession(await reserve(priceId, 2));
+    session.customer_details = { name: "CLI Buyer", email: "cli@example.test", phone: "+18595550123" } as Stripe.Checkout.Session.CustomerDetails;
+    await settleReservation(session);
+    const run = promisify(execFile);
+    const script = resolve("dist-server/scripts/ticket-buyers.js");
+    const { stdout, stderr } = await run(process.execPath, [script, priceId, "--test", "--csv"]);
+    assert.equal(stderr, "");
+    assert.equal(stdout, '"Buyer name","Email","Phone","Tickets","Price ID","Stripe session"\r\n' +
+      `"CLI Buyer","cli@example.test","'+18595550123","2","${priceId}","${session.id}"\r\n`);
+    const live = await run(process.execPath, [script, priceId, "--live"]);
+    assert.match(live.stdout, /0 purchases; 0 tickets/);
+    assert.ok(!live.stdout.includes("CLI Buyer"));
   });
 
   test("duplicate payment settlement sells tickets once and a stale expiry cannot undo it", async () => {

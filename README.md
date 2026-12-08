@@ -22,6 +22,8 @@ Ticket availability is stored in PostgreSQL by Price ID. See [the Dokploy invent
 
 Dokploy's internal database hostname cannot resolve on your laptop. `npm run dev` can preview events with purchasing disabled when inventory is unreachable. `npm run dev:inventory` starts a separate local PostgreSQL instance for Stripe test-mode checkout.
 
+New checkouts collect the buyer's name and phone number. Confirmed purchases save the name, email, and phone number in PostgreSQL. `npm start` applies schema migrations before serving requests; `npm run inventory:migrate` applies them separately without seeding inventory. See [buyer lists and CSV exports](docs/dokploy-inventory.md#buyer-names-and-guest-lists) for commands to view a list, export it, and backfill older purchases.
+
 ## Frontend
 
 This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.

@@ -96,6 +96,51 @@ This starts persistent local PostgreSQL on `127.0.0.1:55432`, creates the schema
 
 For local webhook delivery, use Stripe CLI `stripe listen --forward-to localhost:5173/api/stripe-webhook` with the same test account. Put the CLI's signing secret in `.env.local` and restart the development command. The CLI signing secret differs from the deployed webhook's secret.
 
+## Buyer names and guest lists
+
+New Stripe checkouts require the buyer's name using individual name collection and enable phone number collection. When a purchase is confirmed, the server saves `customer_name`, `customer_email`, and `customer_phone` on its `ticket_reservations` row. It prefers the individual name and falls back to the billing name for older sessions. Buyer details are saved only after the existing session/mode/price/quantity checks pass. Webhook retries and missing details do not erase saved buyer details. These details are available through database/operator commands, not public API responses. This applies to Checkout Sessions created by the website; separately created Stripe Payment Links do not automatically participate in this reservation/database flow.
+
+Deploy the updated code first. `npm start` now runs the additive schema migration before starting the server. It preserves existing inventory and reservations and does not require re-seeding or validating old Stripe prices. If migration fails, startup stops and logs diagnostic codes; fix database connectivity/permissions and restart. For an existing local development database, run `npm run inventory:migrate` before starting Vite. `npm run dev:inventory` also applies the migration through its setup step.
+
+Run the following commands in the **Dokploy website application's terminal**, from the application directory (normally `/app`, containing `package.json`), not the database container or `/`:
+
+```sh
+cd /app
+```
+
+To apply the migration manually or verify it can run again:
+
+```sh
+npm run inventory:migrate
+```
+
+To fill in names, emails, and phone numbers for older paid reservations for this event:
+
+```sh
+npm run tickets:backfill -- price_1Uk9mr2KxPxu7vVI4AkQHYDQ --live
+```
+
+Backfill retrieves existing Stripe Checkout Sessions and uses the same validation as payment settlement. It neither creates charges nor changes ticket quantities/capacity. It handles only paid reservations already tracked in this database, not sales represented solely by `initial_sold` or unrelated Stripe sales. Details missing from Stripe remain blank (older checkouts may not have collected a phone number); the summary reports missing details and failures. It is safe to rerun.
+
+To view the paid buyer list:
+
+```sh
+npm run tickets:list -- price_1Uk9mr2KxPxu7vVI4AkQHYDQ --live
+```
+
+Each row is one purchase: buyer name, email, phone number, ticket quantity, Price ID, and Stripe Checkout Session ID. The last line totals purchases and tickets. A buyer placing two orders appears twice. Pending/expired/failed reservations are excluded. Existing refund handling does not change a paid reservation, so reconcile refunds separately before using this as a final check-in list. Missing buyer details appear as `Not recorded` in the table and blank in CSV.
+
+To export CSV for Excel or Google Sheets:
+
+```sh
+npm run --silent tickets:list -- price_1Uk9mr2KxPxu7vVI4AkQHYDQ --live --csv > /tmp/guest-list.csv
+cat /tmp/guest-list.csv
+```
+
+The file is inside the application container. Copy the CSV text from the terminal into a local `.csv` file or retrieve it through your server's file-transfer tools. Save it outside the container before redeploying. Keep buyer exports private; do not place them in the public website directory or commit them to the repository. CSV values are escaped, and formula-like values (including phone numbers beginning with `+`) are prefixed with an apostrophe for spreadsheet safety.
+
+For multiple ticket tiers, supply each Price ID before the mode flag. Use `--test` instead of `--live` for test purchases. The list command reads PostgreSQL only; backfill also needs the Stripe key for the selected mode. Ticket quantities represent purchasable units (for example, one reserved table), not necessarily the number of attendees. Free events without checkout do not create buyer records.
+
 ## Reservations, recovery and refunds
 
 - The server checks outstanding reservations every minute. At 10 minutes, an unpaid hold becomes eligible for expiration; tickets normally return within about 10–11 minutes. The server expires the Checkout Session through Stripe before releasing stock. Stripe's default 24-hour session expiration is the fallback if the worker is down. This deadline is measured from reservation creation and also applies to existing unpaid holds after deployment.

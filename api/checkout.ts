@@ -52,6 +52,8 @@ export default async function handler(request: IncomingMessage, response: Server
       cancel_url: `${origin}/events?checkout=cancelled`,
       billing_address_collection: "auto",
       customer_creation: "always",
+      name_collection: { individual: { enabled: true, optional: false } },
+      phone_number_collection: { enabled: true },
       allow_promotion_codes: true,
       client_reference_id: reservationId,
       metadata: {
