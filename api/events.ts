@@ -25,6 +25,7 @@ export default async function handler(request: IncomingMessage, response: Server
       date: string | null;
       past: boolean;
       free: boolean;
+      showTicketCount: boolean;
       location: string | null;
       age: string | null;
       capacity: string | null;
@@ -49,6 +50,7 @@ export default async function handler(request: IncomingMessage, response: Server
       const event = eventMap.get(product.id) ?? {
         past,
         free: false,
+        showTicketCount: product.metadata.show_ticket_count?.trim().toLowerCase() !== "false",
         id: product.id,
         name: product.name,
         description: product.description,

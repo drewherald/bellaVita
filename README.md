@@ -15,6 +15,7 @@ To publish an event in Stripe:
 3. Add `event_date` as an ISO 8601 value (for example `2026-10-24T18:30:00-04:00`).
 4. Optionally add `location`, `age`, and `capacity`; the product description and first product image also appear on the event card.
 5. Add more one-time Prices to the same Product for ticket tiers. A Price's `ticket_name` and `ticket_description` metadata control its display copy (its nickname is used as a fallback name).
+6. Optionally set Product metadata `show_ticket_count` to `false` to show “Tickets available” instead of the remaining-ticket number for every tier. Set it to `true` to show counts. Missing or unrecognized values keep counts visible; whitespace and capitalization are ignored. Sold-out status, purchase limits, and inventory enforcement still work when counts are hidden. This controls the website label; the API still returns inventory for the quantity selector. Changes appear on the next events refresh without redeploying.
 
 Copy `.env.example` to `.env.local`, add a Stripe test secret, and run the app with `npm run dev`. The Vite development server exposes the same Stripe API routes locally. Dokploy runs the production Node server with `npm start` after `npm run build`.
 

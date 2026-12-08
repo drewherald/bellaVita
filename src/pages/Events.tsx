@@ -26,6 +26,7 @@ type EventItem = {
   tickets: Ticket[];
   past: boolean;
   free: boolean;
+  showTicketCount: boolean;
 };
 
 const formatPrice = (amount: number, currency: string) =>
@@ -242,7 +243,7 @@ export default function Events() {
                         {ticket.description && <p>{ticket.description}</p>}
                         <p className="ticket-tier__availability">
                           {!inventoryReady ? "Ticket availability temporarily unavailable" : !ticket.configured ? "Tickets coming soon" : ticket.remaining > 0
-                            ? `${ticket.remaining} remaining`
+                            ? event.showTicketCount === false ? "Tickets available" : `${ticket.remaining} remaining`
                             : "Sold out"}
                         </p>
                         {canPurchase && (

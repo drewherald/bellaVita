@@ -74,6 +74,46 @@ test("free and archived past events render without accessing inventory", async (
   assert.equal(query.mock.callCount(), 0);
 });
 
+test("product metadata controls count visibility for all tiers without changing inventory", async (context) => {
+  const settings = [undefined, "true", "false", " FALSE ", "", "invalid"];
+  context.mock.method(getStripe().prices, "list", () => ({
+    async *[Symbol.asyncIterator]() {
+      for (const [index, value] of settings.entries()) {
+        for (const tier of [1, 2]) {
+          yield {
+            id: `price_${index}_${tier}`, active: true, type: "one_time", livemode: false,
+            unit_amount: 5000, currency: "usd", metadata: { show_ticket_count: "false" },
+            product: {
+              id: `prod_${index}`, active: true, name: `Event ${index}`, images: [],
+              metadata: { type: "event", ...(value === undefined ? {} : { show_ticket_count: value }) },
+            },
+          };
+        }
+      }
+    },
+  }));
+  context.mock.method(getPool(), "query", async () => ({
+    rows: settings.flatMap((_, index) => [1, 2].map((tier) => ({
+      price_id: `price_${index}_${tier}`, capacity: 95, sold: 2, reserved: 3, configured: true,
+    }))),
+  }));
+  const response = await fetch(`${origin}/events`);
+  assert.equal(response.status, 200);
+  const body = await response.json() as {
+    inventoryReady: boolean;
+    events: Array<{ id: string; showTicketCount: boolean; tickets: Array<{ configured: boolean; remaining: number }> }>;
+  };
+  assert.equal(body.inventoryReady, true);
+  assert.equal(body.events.length, settings.length);
+  for (const [index, expected] of [true, true, false, false, true, true].entries()) {
+    const event = body.events.find((event) => event.id === `prod_${index}`);
+    assert.ok(event);
+    assert.equal(event.showTicketCount, expected);
+    assert.equal(event.tickets.length, 2);
+    assert.ok(event.tickets.every((ticket) => ticket.configured && ticket.remaining === 90));
+  }
+});
+
 test("checkout rejects invalid quantities before making Stripe requests", async () => {
   const response = await fetch(`${origin}/checkout`, {
     method: "POST", body: JSON.stringify({ priceId: "price_test", quantity: 11, requestId: "6b112304-8047-45a8-a404-481e8a3f3a11" }),
