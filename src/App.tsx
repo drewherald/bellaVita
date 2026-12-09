@@ -9,6 +9,7 @@ import ComingSoon from "./pages/ComingSoon";
 import Menu from "./pages/Menu";
 import NowHiring from "./pages/NowHiring";
 import Events from "./pages/Events";
+import GiftCards from "./pages/GiftCards";
 
 
 const THEME = createTheme({
@@ -34,6 +35,7 @@ function App() {
         <Route path="/about" element={<About />} />
         <Route path="/apply" element={<NowHiring />} />
         <Route path="/events" element={<Events />} />
+        <Route path="/gift-cards" element={<GiftCards />} />
 
       {/*  <Route path="/gallery" element={<Gallery />} />*/}
 

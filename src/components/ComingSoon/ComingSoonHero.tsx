@@ -35,9 +35,10 @@ export default function ComingSoonHero() {
             <img className="bellaVitaHeroLogoCS" src={logo} alt="bella vita"/>
             <Typography variant="h5" sx={{paddingTop: '3svh'}}> 9914 Old Union Road,<br/>
         Union, KY 41091</Typography>
-        <Box mt={4} display="flex" gap={3} justifyContent="center">
+        <Box mt={4} px={2} display="flex" flexWrap="wrap" gap={3} justifyContent="center">
           <RedButton data={{text: 'Our Menu', link: '/menu'}} />
-          <RedButton data={{text: 'Apply Here', link: '/apply'}} />
+          <RedButton data={{text: 'Gift Cards', link: '/gift-cards'}} />
+          <RedButton data={{text: 'Events', link: '/events'}} />
         </Box>
       </Box>
     </Box>

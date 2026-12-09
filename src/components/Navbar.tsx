@@ -20,11 +20,11 @@ export default function Navbar() {
         backgroundColor: 'black',
       }}
     >
-      <Box component={Link} to="/" sx={{width: { xs: 'auto', sm: '15svw' }, padding: '0 20px', display: 'flex', justifyContent: 'flex-start'}}>
-        <Box component="img" src={logo} alt="bella vita" sx={{maxWidth: { xs: '90px', sm: '7.5svw' }}}/>
+      <Box component={Link} to="/" sx={{width: { xs: 'auto', md: '15svw' }, padding: '0 20px', display: 'flex', justifyContent: 'flex-start'}}>
+        <Box component="img" src={logo} alt="bella vita" sx={{maxWidth: { xs: '90px', md: '7.5svw' }}}/>
       </Box>
       <NavbarLinks />
-      <Box aria-hidden="true" sx={{width: '15svw', padding: '0 20px', display: { xs: 'none', sm: 'block' }}} />
+      <Box aria-hidden="true" sx={{width: '15svw', padding: '0 20px', display: { xs: 'none', md: 'block' }}} />
     </Box>
   );
 }

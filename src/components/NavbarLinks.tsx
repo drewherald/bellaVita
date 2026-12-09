@@ -4,10 +4,14 @@ import MenuIcon from "@mui/icons-material/Menu";
 import CloseIcon from "@mui/icons-material/Close";
 import { Link, useLocation } from "react-router-dom";
 
-const links = ["Home", "Menu", "Events", "About", "Apply"].map((label) => ({
-  label,
-  to: label === "Home" ? "/" : `/${label.toLowerCase()}`,
-}));
+const links = [
+  { label: "Home", to: "/" },
+  { label: "Menu", to: "/menu" },
+  { label: "Events", to: "/events" },
+  { label: "Gift Cards", to: "/gift-cards" },
+  { label: "About", to: "/about" },
+  { label: "Apply", to: "/apply" },
+];
 
 function MobileMenu() {
   const id = useId();
@@ -66,7 +70,7 @@ function MobileMenu() {
 
 export default function NavbarLinks() {
   const theme = useTheme();
-  const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
+  const isMobile = useMediaQuery(theme.breakpoints.down("md"));
   const location = useLocation();
 
   if (isMobile) {
@@ -74,7 +78,7 @@ export default function NavbarLinks() {
   }
 
   return (
-    <Box display="flex" gap={4}>
+    <Box display="flex" gap={{ md: 3, lg: 4 }} sx={{ whiteSpace: "nowrap" }}>
       {links.map(({ label, to }) => (
         <Link key={label} to={to} style={{ cursor: "pointer", textDecoration: "none", color: "white" }}>
           {label}

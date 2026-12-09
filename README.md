@@ -1,5 +1,11 @@
 # Bella Vita
 
+## Gift cards and Toast
+
+The `/gift-cards` page links guests to Bella Vita's Toast-hosted eGift card purchase and balance lookup pages. Gift Cards is also linked from the main navigation, homepage, and footer; the footer includes a direct balance lookup link.
+
+The two restaurant-specific Toast URLs are configured in `src/config/giftCards.ts`. Purchases and balance lookups happen on Toast in the same tab. This integration requires no Toast API credentials or additional environment variables and does not collect payment details or gift card numbers on this site.
+
 ## Events and Stripe
 
 The `/events` page reads one-time Stripe Prices from `/api/events` and sends guests to a Stripe-hosted Checkout page through `/api/checkout`. Both endpoints run server-side so the secret key is never exposed to the browser.

@@ -30,6 +30,11 @@
 
 @media(min-width:1000px){
 
+  .menuCard--centered{
+    grid-column: 1 / -1;
+    justify-self: center;
+  }
+
   .menuCard{
     width:90%;
     width:45svw;

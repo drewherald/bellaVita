@@ -2,6 +2,8 @@ import { Box, IconButton, Link } from "@mui/material";
 import FacebookIcon from "@mui/icons-material/Facebook";
 import InstagramIcon from "@mui/icons-material/Instagram";
 import XIcon from "@mui/icons-material/X";
+import { Link as RouterLink } from "react-router-dom";
+import { giftCardLinks } from "../config/giftCards";
 import logo from '../assets/photos/bellaVitaLogo.png'
 
 export default function Footer() {
@@ -21,6 +23,15 @@ export default function Footer() {
       }}
     >
       <img src={logo} alt="bella vita" style={{height: '20svh', padding: '5svh 0 10svh 0'}}/>
+
+      <Box component="nav" aria-label="Gift card links" sx={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: 3, px: 3, mb: 4 }}>
+        <Link component={RouterLink} to="/gift-cards" color="inherit" underline="hover" sx={{ py: 1.5 }}>
+          Gift Cards
+        </Link>
+        <Link href={giftCardLinks.lookup} color="inherit" underline="hover" sx={{ py: 1.5 }}>
+          Check gift card balance
+        </Link>
+      </Box>
 
       <Box>
        
